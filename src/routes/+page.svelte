@@ -1,7 +1,7 @@
 <script>
-    import ProfileLayout from "$lib/components/profile/ProfileLayout.svelte";
-    import AnimesLayout from "$lib/components/anime/AnimesLayout.svelte";
-    import ReposLayout from "$lib/components/repos/ReposLayout.svelte";
+    import ProfileLayout from "#lib/components/profile/ProfileLayout.svelte";
+    import AnimesLayout from "#lib/components/anime/AnimesLayout.svelte";
+    import ReposLayout from "#lib/components/repos/ReposLayout.svelte";
     import config from "../config.yaml";
 </script>
 

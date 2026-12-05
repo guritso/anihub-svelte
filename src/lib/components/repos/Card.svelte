@@ -1,7 +1,7 @@
 <script>
-    import githubSvg from "$lib/assets/github.svg?raw";
-    import fireSvg from "$lib/assets/fire.svg?raw";
-    import linkSvg from "$lib/assets/link.svg?raw";
+    import githubSvg from "#lib/assets/github.svg?raw";
+    import fireSvg from "#lib/assets/fire.svg?raw";
+    import linkSvg from "#lib/assets/link.svg?raw";
 
     let { repo } = $props();
 

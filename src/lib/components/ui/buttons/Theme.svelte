@@ -1,6 +1,6 @@
 <script>
-    import moonSvg from "$lib/assets/moon.svg?raw";
-    import sunSvg from "$lib/assets/sun.svg?raw";
+    import moonSvg from "#lib/assets/moon.svg?raw";
+    import sunSvg from "#lib/assets/sun.svg?raw";
     import { fade } from "svelte/transition";
     import { spring } from "svelte/motion";
 

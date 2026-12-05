@@ -1,5 +1,5 @@
 <script>
-    import vhsSvg from "$lib/assets/vhs.svg?raw";
+    import vhsSvg from "#lib/assets/vhs.svg?raw";
 
     let { vhs } = $props();
     let vhsState = $derived(vhs ?? false);
