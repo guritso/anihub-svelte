@@ -5,9 +5,22 @@ import { getFresh, getStale, setCached } from "#lib/server/cache.js";
 
 const CACHE_KEY = `animes:${user.myAnimeList}`;
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAL_PAGE_SIZE = 300;
+const MAX_PAGES = 20;
+
+const STATUS_MAP = {
+    1: "watching",
+    2: "completed",
+    3: "on hold",
+    4: "dropped",
+    6: "plan to watch",
+};
 
 export async function GET({ url }) {
     const forceRefresh = url.searchParams.get("refresh") === "1";
+    const offsetParam = url.searchParams.get("offset");
+    const limitParam = url.searchParams.get("limit");
+    const statusParam = url.searchParams.get("status");
 
     if (!user?.myAnimeList) {
         return json(
@@ -16,29 +29,100 @@ export async function GET({ url }) {
         );
     }
 
+    let fullList = null;
+    let cacheStatus = "MISS";
+
     if (!forceRefresh) {
         const cached = getFresh(CACHE_KEY);
         if (cached) {
-            return json(cached, {
-                headers: {
-                    "X-Cache": "HIT",
-                    "Cache-Control": "public, max-age=60",
-                },
-            });
+            fullList = cached;
+            cacheStatus = "HIT";
         }
     }
 
-    const params = new URLSearchParams({
-        offset: "0",
-        order: "5",
-        status: "7",
+    if (!fullList) {
+        try {
+            fullList = await fetchAllAnimes(user.myAnimeList);
+            setCached(CACHE_KEY, fullList, CACHE_TTL_MS);
+            cacheStatus = "MISS";
+        } catch (error) {
+            const stale = getStale(CACHE_KEY);
+            if (stale) {
+                fullList = stale;
+                cacheStatus = "STALE";
+            } else {
+                return json(
+                    {
+                        error: "Failed to fetch anime list",
+                        reason:
+                            error instanceof Error
+                                ? error.message
+                                : "Unknown error",
+                    },
+                    { status: 502 }
+                );
+            }
+        }
+    }
+
+    const totalCount = fullList.length;
+    let result = fullList;
+
+    if (statusParam) {
+        const normalizedStatus = statusParam.trim().toLowerCase();
+        const mappedStatus = STATUS_MAP[normalizedStatus] || normalizedStatus;
+        if (mappedStatus !== "all" && mappedStatus !== "7") {
+            result = result.filter(
+                (anime) => anime.user.status === mappedStatus
+            );
+        }
+    }
+
+    const filteredCount = result.length;
+
+    if (offsetParam !== null || limitParam !== null) {
+        const parsedOffset = Number.parseInt(offsetParam ?? "0", 10);
+        const offset = Number.isFinite(parsedOffset) && parsedOffset > 0
+            ? parsedOffset
+            : 0;
+        const parsedLimit = limitParam !== null
+            ? Number.parseInt(limitParam, 10)
+            : MAL_PAGE_SIZE;
+        const limit = Number.isFinite(parsedLimit) && parsedLimit > 0
+            ? parsedLimit
+            : MAL_PAGE_SIZE;
+        result = result.slice(offset, offset + limit);
+    }
+
+    return json(result, {
+        headers: {
+            "X-Cache": cacheStatus,
+            "X-Total-Count": String(totalCount),
+            "X-Filtered-Count": String(filteredCount),
+            "Cache-Control":
+                forceRefresh || cacheStatus === "STALE"
+                    ? "no-store"
+                    : "public, max-age=60",
+        },
     });
+}
 
-    const malUrl = new URL(
-        `https://myanimelist.net/animelist/${encodeURIComponent(user.myAnimeList)}/load.json?${params}`
-    );
+async function fetchAllAnimes(username) {
+    const collected = [];
+    const seenIds = new Set();
 
-    try {
+    for (let pageIndex = 0; pageIndex < MAX_PAGES; pageIndex++) {
+        const offset = pageIndex * MAL_PAGE_SIZE;
+        const params = new URLSearchParams({
+            offset: String(offset),
+            order: "5",
+            status: "7",
+        });
+
+        const malUrl = new URL(
+            `https://myanimelist.net/animelist/${encodeURIComponent(username)}/load.json?${params}`
+        );
+
         const response = await fetch(malUrl, {
             headers: {
                 "User-Agent": "anihub-svelte-app",
@@ -53,39 +137,26 @@ export async function GET({ url }) {
             );
         }
 
-        const data = await response.json();
-        if (!Array.isArray(data)) {
+        const page = await response.json();
+        if (!Array.isArray(page)) {
             throw new Error("Unexpected response format from MyAnimeList");
         }
 
-        const reducedJson = reduceJson(data);
-        setCached(CACHE_KEY, reducedJson, CACHE_TTL_MS);
-
-        return json(reducedJson, {
-            headers: {
-                "X-Cache": "MISS",
-                "Cache-Control": forceRefresh ? "no-store" : "public, max-age=60",
-            },
-        });
-    } catch (error) {
-        const stale = getStale(CACHE_KEY);
-        if (stale) {
-            return json(stale, {
-                headers: {
-                    "X-Cache": "STALE",
-                    "Cache-Control": "no-store",
-                },
-            });
+        let addedOnPage = 0;
+        for (const anime of page) {
+            if (!seenIds.has(anime.anime_id)) {
+                seenIds.add(anime.anime_id);
+                collected.push(anime);
+                addedOnPage += 1;
+            }
         }
 
-        return json(
-            {
-                error: "Failed to fetch anime list",
-                reason: error instanceof Error ? error.message : "Unknown error",
-            },
-            { status: 502 }
-        );
+        if (page.length < MAL_PAGE_SIZE || addedOnPage === 0) {
+            break;
+        }
     }
+
+    return reduceJson(collected);
 }
 
 function reduceJson(items) {
@@ -101,30 +172,13 @@ function reduceJson(items) {
             ? anime.genres.map((genre) => genre.name).filter(Boolean)
             : [],
         user: {
-            status: getStatus(anime.status),
+            status: STATUS_MAP[anime.status] || "unknown",
             score: anime.score || 0,
             episodes: anime.num_watched_episodes || 0,
             updated: getDate(anime.updated_at),
             updatedTimestamp: anime.updated_at || 0,
         },
     }));
-}
-
-function getStatus(status) {
-    switch (status) {
-        case 1:
-            return "watching";
-        case 2:
-            return "completed";
-        case 3:
-            return "on hold";
-        case 4:
-            return "dropped";
-        case 6:
-            return "plan to watch";
-        default:
-            return "unknown";
-    }
 }
 
 function getImageUrl(url) {
