@@ -60,7 +60,6 @@
     box-sizing: border-box;
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-color) var(--scrollbar-background-color);
-    transition: scrollbar-color 0.3s ease;
 }
 
 html,
@@ -81,7 +80,6 @@ body {
     display: flex;
     justify-content: center;
     align-items: flex-start;
-    transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 a {
@@ -96,9 +94,27 @@ select {
     color: inherit;
 }
 
-[class*="layout"],
-[class*="card"] {
-    transition: border-color 0.3s ease, background-color 0.3s ease;
+/* Prevent any staggered element transitions while capturing theme snapshots */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+    transition: none !important;
+}
+
+/* Unified View Transition for dark/light mode reveal */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+    z-index: 1;
+}
+
+::view-transition-new(root) {
+    z-index: 9998;
 }
 
 /* VHS EFFECT */
