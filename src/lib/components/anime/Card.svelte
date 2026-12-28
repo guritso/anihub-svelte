@@ -1,7 +1,23 @@
 <script>
     const FALLBACK_IMAGE = "https://placehold.co/192x272?text=No%20image";
 
-    let { anime, variant = "marquee", ariaHidden = false } = $props();
+    let {
+        anime,
+        variant = "marquee",
+        ariaHidden = false,
+        eager = false,
+        forceLoad = false,
+    } = $props();
+
+    let cardEl;
+    let intersected = $state(false);
+    let imgLoaded = $state(false);
+    let imgFailed = $state(false);
+
+    let shouldLoad = $derived(eager || forceLoad || intersected);
+    let currentSrc = $derived(
+        imgFailed ? FALLBACK_IMAGE : anime.imageUrl || FALLBACK_IMAGE
+    );
 
     let progressPercentage = $derived(
         anime.episodes > 0
@@ -29,28 +45,59 @@
         }
     };
 
-    function handleImageError(event) {
-        const img = event.currentTarget;
-        if (img.src !== FALLBACK_IMAGE) {
-            img.src = FALLBACK_IMAGE;
+    $effect(() => {
+        if (!cardEl || shouldLoad) return;
+        if (typeof IntersectionObserver === "undefined") {
+            intersected = true;
+            return;
+        }
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    intersected = true;
+                    observer.disconnect();
+                }
+            },
+            {
+                // Generous horizontal margin so marquee cards start loading before entering view
+                rootMargin: variant === "marquee" ? "100px 650px" : "250px 100px",
+            }
+        );
+
+        observer.observe(cardEl);
+        return () => observer.disconnect();
+    });
+
+    function handleImageError() {
+        if (!imgFailed) {
+            imgFailed = true;
+        } else {
+            imgLoaded = true;
         }
     }
 </script>
 
 <article
+    bind:this={cardEl}
     class="anime-card"
     class:is-grid={variant === "grid"}
     aria-hidden={ariaHidden ? "true" : undefined}
     style={`--current-status-color: ${statusColor(anime.user.status)}`}
 >
-    <div class="anime-card-image">
-        <img
-            src={anime.imageUrl || FALLBACK_IMAGE}
-            alt={ariaHidden ? "" : anime.name}
-            crossorigin="anonymous"
-            loading={ariaHidden ? "lazy" : "eager"}
-            onerror={handleImageError}
-        />
+    <div class="anime-card-image" class:placeholder={!imgLoaded}>
+        {#if shouldLoad}
+            <img
+                src={currentSrc}
+                alt={ariaHidden ? "" : anime.name}
+                crossorigin="anonymous"
+                loading={variant === "grid" && !eager ? "lazy" : "eager"}
+                decoding="async"
+                class:loaded={imgLoaded}
+                onload={() => (imgLoaded = true)}
+                onerror={handleImageError}
+            />
+        {/if}
     </div>
     <div class="anime-card-info">
         <div class="anime-card-top">
@@ -115,15 +162,14 @@
         flex-direction: row;
         cursor: default;
         overflow: hidden;
-        transition:
-            transform 0.15s ease,
-            border-color 0.2s ease,
-            background-color 0.2s ease;
+        transition: transform 0.15s ease;
     }
 
     .anime-card.is-grid {
         width: 100%;
         height: 224px;
+        content-visibility: auto;
+        contain-intrinsic-size: 300px 224px;
     }
 
     .anime-card:hover {
@@ -140,12 +186,27 @@
         background-color: var(--background-color-active);
     }
 
+    .anime-card-image.placeholder {
+        background: linear-gradient(
+            180deg,
+            var(--background-color-active) 0%,
+            var(--background-color-hover) 50%,
+            var(--background-color-active) 100%
+        );
+    }
+
     .anime-card-image img {
         width: 100%;
         height: 100%;
         object-fit: cover;
         display: block;
         user-select: none;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+    }
+
+    .anime-card-image img.loaded {
+        opacity: 1;
     }
 
     .anime-card-info {
@@ -273,6 +334,7 @@
             width: 100%;
             height: auto;
             min-height: 170px;
+            contain-intrinsic-size: auto 190px;
         }
 
         .anime-card-image {
@@ -281,6 +343,12 @@
 
         .anime-card-title {
             font-size: 0.9rem;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .anime-card-image img {
+            transition: none;
         }
     }
 </style>

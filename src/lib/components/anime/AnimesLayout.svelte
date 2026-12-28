@@ -1,5 +1,6 @@
 <script>
     import { onMount } from "svelte";
+    import { SvelteSet } from "svelte/reactivity";
     import Card from "./Card.svelte";
 
     const STATUS_ORDER = [
@@ -10,6 +11,7 @@
         "plan to watch",
     ];
     const SKELETON_COUNT = 4;
+    const MARQUEE_PRELOAD_AHEAD = 6;
 
     let { config, onstats } = $props();
 
@@ -25,6 +27,9 @@
     let viewMode = $state("marquee");
     let isPaused = $state(false);
     let showAll = $state(false);
+
+    let marqueeContainerEl;
+    let marqueeLoadedIds = new SvelteSet();
 
     let availableStatuses = $derived.by(() => {
         if (allAnimes.length === 0) {
@@ -107,6 +112,41 @@
               )
             : 0
     );
+
+    // Proactively preload marquee images ahead of the current CSS transform position
+    // so covers never glide past blank even when the user is idle.
+    $effect(() => {
+        if (!shouldMarquee || !marqueeContainerEl) return;
+
+        const items = visibleAnimes;
+        const total = items.length;
+        if (total === 0) return;
+
+        function preloadUpcoming() {
+            if (!marqueeContainerEl) return;
+            const style = getComputedStyle(marqueeContainerEl);
+            const matrix = new DOMMatrixReadOnly(
+                style.transform === "none" ? undefined : style.transform
+            );
+            const offsetX = Math.max(0, -matrix.m41);
+            const cardStride = window.innerWidth <= 600 ? 304 : 354;
+            const currentIndex = Math.floor(offsetX / cardStride) % total;
+
+            for (let step = 0; step < MARQUEE_PRELOAD_AHEAD; step++) {
+                const item = items[(currentIndex + step) % total];
+                const key = item.id ?? item.url;
+                if (!marqueeLoadedIds.has(key)) {
+                    marqueeLoadedIds.add(key);
+                }
+            }
+        }
+
+        preloadUpcoming();
+        if (isPaused) return;
+
+        const intervalId = setInterval(preloadUpcoming, 450);
+        return () => clearInterval(intervalId);
+    });
 
     function emitStats(items) {
         if (!onstats) return;
@@ -349,24 +389,35 @@
             </div>
         {:else if viewMode === "grid"}
             <div class="animes-grid">
-                {#each visibleAnimes as anime (anime.id ?? anime.url)}
-                    <Card {anime} variant="grid" />
+                {#each visibleAnimes as anime, index (anime.id ?? anime.url)}
+                    <Card {anime} variant="grid" eager={index < 6} />
                 {/each}
             </div>
         {:else}
             <div class="marquee-viewport">
                 <div
+                    bind:this={marqueeContainerEl}
                     class="animes-container"
                     class:scrolling={shouldMarquee}
                     class:paused={isPaused}
                     style={shouldMarquee ? `--row-speed: ${rowSpeed}s` : undefined}
                 >
-                    {#each visibleAnimes as anime (anime.id ?? anime.url)}
-                        <Card {anime} variant="marquee" />
+                    {#each visibleAnimes as anime, index (anime.id ?? anime.url)}
+                        <Card
+                            {anime}
+                            variant="marquee"
+                            eager={index < 6}
+                            forceLoad={marqueeLoadedIds.has(anime.id ?? anime.url)}
+                        />
                     {/each}
                     {#if shouldMarquee}
                         {#each visibleAnimes as anime (`dup-${anime.id ?? anime.url}`)}
-                            <Card {anime} variant="marquee" ariaHidden={true} />
+                            <Card
+                                {anime}
+                                variant="marquee"
+                                ariaHidden={true}
+                                forceLoad={marqueeLoadedIds.has(anime.id ?? anime.url)}
+                            />
                         {/each}
                     {/if}
                 </div>
