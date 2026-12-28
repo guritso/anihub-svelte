@@ -1,7 +1,6 @@
 <script>
     import { onMount } from "svelte";
     import Card from "./Card.svelte";
-    import Loading from "#lib/components/ui/Loading.svelte";
 
     let { config, onstats } = $props();
 
@@ -20,6 +19,7 @@
 
     let excludedNames = $derived(config.repos?.exclude || []);
     let limit = $derived(config.repos?.limit || 10);
+    let skeletonCount = $derived(Math.min(limit, 8));
 
     let nonExcludedRepos = $derived(
         allRepos.filter((repo) => !excludedNames.includes(repo.name))
@@ -145,14 +145,17 @@
 
             const data = await res.json();
             if (!res.ok || !Array.isArray(data?.repos)) {
-                throw new Error(data?.reason || data?.error || "Failed to load repositories.");
+                throw new Error(
+                    data?.reason || data?.error || "Failed to load repositories."
+                );
             }
 
             allRepos = data.repos;
             emitStats(data.repos);
         } catch (err) {
             if (err?.name === "AbortError") return;
-            error = err instanceof Error ? err.message : "Failed to load repositories.";
+            error =
+                err instanceof Error ? err.message : "Failed to load repositories.";
         } finally {
             loading = false;
             refreshing = false;
@@ -178,24 +181,38 @@
     <header class="section-header">
         <div class="section-title-group">
             <h2 class="section-title">Repositories</h2>
-            {#if !loading && !error}
-                <span class="section-count">
+            <span class="section-count">
+                {#if loading}
+                    —
+                {:else if error && allRepos.length === 0}
+                    0
+                {:else}
                     {visibleRepos.length}{visibleRepos.length !== matchedRepos.length
                         ? ` / ${matchedRepos.length}`
                         : ""}
-                </span>
-            {/if}
+                {/if}
+            </span>
             {#if isStale && !error}
                 <span class="stale-note">Cached</span>
             {/if}
         </div>
         <div class="header-actions">
+            {#if isCapped && !loading && visibleRepos.length > 0}
+                <button
+                    type="button"
+                    class="ctrl-btn"
+                    onclick={() => (showAll = true)}
+                >
+                    Show all ({matchedRepos.length})
+                </button>
+            {/if}
             <button
                 type="button"
                 class="ctrl-btn"
                 class:active={includeForks}
                 aria-pressed={includeForks}
                 onclick={() => (includeForks = !includeForks)}
+                disabled={loading || allRepos.length === 0}
             >
                 Forks
             </button>
@@ -205,6 +222,7 @@
                 class:active={includeArchived}
                 aria-pressed={includeArchived}
                 onclick={() => (includeArchived = !includeArchived)}
+                disabled={loading || allRepos.length === 0}
             >
                 Archived
             </button>
@@ -220,44 +238,54 @@
         </div>
     </header>
 
-    {#if !loading && allRepos.length > 0}
-        <div class="controls-bar">
-            <input
-                type="search"
-                class="ctrl-input"
-                placeholder="Search repositories..."
-                aria-label="Search repositories"
-                bind:value={searchQuery}
-            />
-            <div class="select-group">
-                <select
-                    class="ctrl-select"
-                    aria-label="Filter by language"
-                    bind:value={selectedLanguage}
-                >
-                    <option value="all">Language: All</option>
-                    {#each availableLanguages as language}
-                        <option value={language}>{language}</option>
-                    {/each}
-                </select>
-                <select
-                    class="ctrl-select"
-                    aria-label="Sort repositories"
-                    bind:value={sortBy}
-                >
-                    <option value="updated">Sort: Updated</option>
-                    <option value="stars">Sort: Stars</option>
-                    <option value="name">Sort: Name</option>
-                </select>
-            </div>
+    <div class="controls-bar">
+        <input
+            type="search"
+            class="ctrl-input"
+            placeholder="Search repositories..."
+            aria-label="Search repositories"
+            bind:value={searchQuery}
+            disabled={loading || allRepos.length === 0}
+        />
+        <div class="select-group">
+            <select
+                class="ctrl-select"
+                aria-label="Filter by language"
+                bind:value={selectedLanguage}
+                disabled={loading || allRepos.length === 0}
+            >
+                <option value="all">Language: All</option>
+                {#each availableLanguages as language}
+                    <option value={language}>{language}</option>
+                {/each}
+            </select>
+            <select
+                class="ctrl-select"
+                aria-label="Sort repositories"
+                bind:value={sortBy}
+                disabled={loading || allRepos.length === 0}
+            >
+                <option value="updated">Sort: Updated</option>
+                <option value="stars">Sort: Stars</option>
+                <option value="name">Sort: Name</option>
+            </select>
         </div>
-    {/if}
+    </div>
 
     <div class="repos-body">
         {#if loading}
-            <div class="state-box">
-                <Loading size="2rem" label="Loading repositories" />
-                <p class="state-text">Loading repositories...</p>
+            <div class="repos-container" aria-busy="true" aria-label="Loading repositories">
+                {#each Array(skeletonCount) as _, index (index)}
+                    <div class="repo-skeleton" aria-hidden="true">
+                        <div class="skeleton-line title shimmer"></div>
+                        <div class="skeleton-line desc shimmer"></div>
+                        <div class="skeleton-line desc short shimmer"></div>
+                        <div class="skeleton-footer">
+                            <div class="skeleton-line tiny shimmer"></div>
+                            <div class="skeleton-line tiny shimmer"></div>
+                        </div>
+                    </div>
+                {/each}
             </div>
         {:else if error && allRepos.length === 0}
             <div class="state-box error-box" role="alert">
@@ -281,18 +309,6 @@
                 {/each}
             </div>
         {/if}
-
-        {#if isCapped && !loading && visibleRepos.length > 0}
-            <div class="footer-action">
-                <button
-                    type="button"
-                    class="ctrl-btn"
-                    onclick={() => (showAll = true)}
-                >
-                    Show all ({matchedRepos.length})
-                </button>
-            </div>
-        {/if}
     </div>
 </section>
 
@@ -303,8 +319,8 @@
         border: var(--layout-border-size) solid var(--border-color);
         border-radius: var(--layout-border-radius);
         background-color: var(--background-color);
-        padding: 0.9rem 1rem 1rem;
-        gap: 0.75rem;
+        padding: 0.85rem 1rem 1rem;
+        gap: 0.65rem;
         flex: 1;
     }
 
@@ -312,37 +328,38 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.75rem;
+        gap: 0.65rem;
         flex-wrap: wrap;
+        min-height: 28px;
     }
 
     .section-title-group {
         display: flex;
         align-items: baseline;
-        gap: 0.55rem;
+        gap: 0.5rem;
     }
 
     .section-title {
-        font-size: 1.05rem;
+        font-size: 1rem;
         font-weight: 500;
         text-transform: uppercase;
         letter-spacing: 0.06em;
     }
 
     .section-count {
-        font-size: 0.82rem;
+        font-size: 0.8rem;
         color: var(--text-color-muted);
     }
 
     .stale-note {
-        font-size: 0.74rem;
+        font-size: 0.72rem;
         color: var(--on-hold-color);
     }
 
     .header-actions {
         display: flex;
         align-items: center;
-        gap: 0.4rem;
+        gap: 0.35rem;
         flex-wrap: wrap;
     }
 
@@ -350,7 +367,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.6rem;
+        gap: 0.55rem;
         flex-wrap: wrap;
         padding-bottom: 0.65rem;
         border-bottom: 1px solid var(--border-color);
@@ -372,10 +389,7 @@
         color: var(--text-color);
         font-size: 0.78rem;
         padding: 0.28rem 0.6rem;
-        transition:
-            border-color 0.2s ease,
-            background-color 0.2s ease,
-            color 0.2s ease;
+        transition: border-color 0.15s ease;
     }
 
     .ctrl-btn,
@@ -384,7 +398,7 @@
     }
 
     .ctrl-btn:hover:not(:disabled),
-    .ctrl-select:hover,
+    .ctrl-select:hover:not(:disabled),
     .ctrl-input:focus,
     .ctrl-select:focus {
         border-color: var(--border-color-hover);
@@ -398,9 +412,11 @@
         color: var(--text-color);
     }
 
-    .ctrl-btn:disabled {
+    .ctrl-btn:disabled,
+    .ctrl-input:disabled,
+    .ctrl-select:disabled {
         opacity: 0.5;
-        cursor: not-allowed;
+        cursor: default;
     }
 
     .ctrl-input {
@@ -414,10 +430,9 @@
     }
 
     .repos-body {
-        min-height: 180px;
+        min-height: 332px;
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
     }
 
     .repos-container {
@@ -426,8 +441,65 @@
         gap: 0.85rem;
     }
 
+    /* Skeleton cards matching exact Card.svelte dimensions */
+    .repo-skeleton {
+        min-height: 158px;
+        border-radius: var(--card-border-radius);
+        border: var(--card-border-size) solid var(--border-color);
+        background-color: var(--surface-color);
+        padding: 0.65rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+    }
+
+    .skeleton-line {
+        height: 11px;
+        border-radius: 2px;
+        background-color: var(--border-color);
+    }
+
+    .skeleton-line.title {
+        height: 15px;
+        width: 68%;
+    }
+
+    .skeleton-line.desc {
+        width: 92%;
+    }
+
+    .skeleton-line.desc.short {
+        width: 64%;
+    }
+
+    .skeleton-line.tiny {
+        width: 32%;
+    }
+
+    .skeleton-footer {
+        display: flex;
+        justify-content: space-between;
+        padding-top: 0.45rem;
+        margin-top: auto;
+        border-top: 1px solid var(--border-color);
+    }
+
+    .shimmer {
+        animation: skeleton-pulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes skeleton-pulse {
+        0%,
+        100% {
+            opacity: 0.45;
+        }
+        50% {
+            opacity: 0.85;
+        }
+    }
+
     .state-box {
-        min-height: 180px;
+        min-height: 332px;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -454,11 +526,6 @@
         color: var(--text-color-muted);
     }
 
-    .footer-action {
-        display: flex;
-        justify-content: center;
-    }
-
     @media (max-width: 600px) {
         .repos-layout {
             border-left: none;
@@ -482,6 +549,13 @@
 
         .repos-container {
             grid-template-columns: 1fr;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .shimmer {
+            animation: none;
+            opacity: 0.6;
         }
     }
 </style>

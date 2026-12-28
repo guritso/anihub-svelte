@@ -1,7 +1,6 @@
 <script>
     import { onMount } from "svelte";
     import Card from "./Card.svelte";
-    import Loading from "#lib/components/ui/Loading.svelte";
 
     const STATUS_ORDER = [
         "watching",
@@ -10,6 +9,7 @@
         "dropped",
         "plan to watch",
     ];
+    const SKELETON_COUNT = 4;
 
     let { config, onstats } = $props();
 
@@ -27,6 +27,11 @@
     let showAll = $state(false);
 
     let availableStatuses = $derived.by(() => {
+        if (allAnimes.length === 0) {
+            return STATUS_ORDER.filter((status) =>
+                (config.anime?.filter || []).includes(status)
+            );
+        }
         const present = new Set(allAnimes.map((item) => item.user.status));
         return STATUS_ORDER.filter((status) => present.has(status));
     });
@@ -91,12 +96,15 @@
     );
 
     let shouldMarquee = $derived(
-        viewMode === "marquee" && visibleAnimes.length > 2
+        !loading && viewMode === "marquee" && visibleAnimes.length > 2
     );
 
     let rowSpeed = $derived(
         shouldMarquee
-            ? Math.max(12, (visibleAnimes.length * 2) / (config.anime?.rowSpeed || 0.6))
+            ? Math.max(
+                  12,
+                  (visibleAnimes.length * 2) / (config.anime?.rowSpeed || 0.6)
+              )
             : 0
     );
 
@@ -150,14 +158,17 @@
 
             const data = await res.json();
             if (!res.ok || !Array.isArray(data)) {
-                throw new Error(data?.reason || data?.error || "Failed to load anime list.");
+                throw new Error(
+                    data?.reason || data?.error || "Failed to load anime list."
+                );
             }
 
             allAnimes = data;
             emitStats(data);
         } catch (err) {
             if (err?.name === "AbortError") return;
-            error = err instanceof Error ? err.message : "Failed to load anime list.";
+            error =
+                err instanceof Error ? err.message : "Failed to load anime list.";
         } finally {
             loading = false;
             refreshing = false;
@@ -200,18 +211,31 @@
     <header class="section-header">
         <div class="section-title-group">
             <h2 class="section-title">Anime</h2>
-            {#if !loading && !error}
-                <span class="section-count">
+            <span class="section-count">
+                {#if loading}
+                    —
+                {:else if error && allAnimes.length === 0}
+                    0
+                {:else}
                     {visibleAnimes.length}{visibleAnimes.length !== matchedAnimes.length
                         ? ` / ${matchedAnimes.length}`
                         : ""}
-                </span>
-            {/if}
+                {/if}
+            </span>
             {#if isStale && !error}
                 <span class="stale-note">Cached</span>
             {/if}
         </div>
         <div class="header-actions">
+            {#if isCapped && !loading && visibleAnimes.length > 0}
+                <button
+                    type="button"
+                    class="ctrl-btn"
+                    onclick={() => (showAll = true)}
+                >
+                    Show all ({matchedAnimes.length})
+                </button>
+            {/if}
             {#if shouldMarquee}
                 <button
                     type="button"
@@ -227,6 +251,7 @@
                 class="ctrl-btn"
                 onclick={toggleViewMode}
                 aria-pressed={viewMode === "grid"}
+                disabled={loading}
             >
                 {viewMode === "marquee" ? "Grid" : "Marquee"}
             </button>
@@ -242,55 +267,70 @@
         </div>
     </header>
 
-    {#if !loading && allAnimes.length > 0}
-        <div class="controls-bar">
-            <div class="status-chips" role="group" aria-label="Filter anime by status">
+    <div class="controls-bar">
+        <div class="status-chips" role="group" aria-label="Filter anime by status">
+            <button
+                type="button"
+                class="chip-btn"
+                class:active={!loading && selectedStatuses.length === 0}
+                onclick={clearStatuses}
+                disabled={loading || allAnimes.length === 0}
+            >
+                All
+            </button>
+            {#each availableStatuses as status}
                 <button
                     type="button"
                     class="chip-btn"
-                    class:active={selectedStatuses.length === 0}
-                    onclick={clearStatuses}
+                    class:active={!loading && selectedStatuses.includes(status)}
+                    onclick={() => toggleStatus(status)}
+                    disabled={loading || allAnimes.length === 0}
                 >
-                    All
+                    {status}
                 </button>
-                {#each availableStatuses as status}
-                    <button
-                        type="button"
-                        class="chip-btn"
-                        class:active={selectedStatuses.includes(status)}
-                        onclick={() => toggleStatus(status)}
-                    >
-                        {status}
-                    </button>
-                {/each}
-            </div>
-            <div class="search-sort-group">
-                <input
-                    type="search"
-                    class="ctrl-input"
-                    placeholder="Search title or genre..."
-                    aria-label="Search anime"
-                    bind:value={searchQuery}
-                />
-                <select
-                    class="ctrl-select"
-                    aria-label="Sort anime"
-                    bind:value={sortBy}
-                >
-                    <option value="updated">Sort: Updated</option>
-                    <option value="score">Sort: Score</option>
-                    <option value="episodes">Sort: Episodes</option>
-                    <option value="title">Sort: Title</option>
-                </select>
-            </div>
+            {/each}
         </div>
-    {/if}
+        <div class="search-sort-group">
+            <input
+                type="search"
+                class="ctrl-input"
+                placeholder="Search title or genre..."
+                aria-label="Search anime"
+                bind:value={searchQuery}
+                disabled={loading || allAnimes.length === 0}
+            />
+            <select
+                class="ctrl-select"
+                aria-label="Sort anime"
+                bind:value={sortBy}
+                disabled={loading || allAnimes.length === 0}
+            >
+                <option value="updated">Sort: Updated</option>
+                <option value="score">Sort: Score</option>
+                <option value="episodes">Sort: Episodes</option>
+                <option value="title">Sort: Title</option>
+            </select>
+        </div>
+    </div>
 
     <div class="animes-body">
         {#if loading}
-            <div class="state-box">
-                <Loading size="2rem" label="Loading anime list" />
-                <p class="state-text">Loading anime list...</p>
+            <div class="marquee-viewport" aria-busy="true" aria-label="Loading anime list">
+                <div class="animes-container">
+                    {#each Array(SKELETON_COUNT) as _, index (index)}
+                        <div class="anime-skeleton" aria-hidden="true">
+                            <div class="skeleton-cover shimmer"></div>
+                            <div class="skeleton-info">
+                                <div class="skeleton-line title shimmer"></div>
+                                <div class="skeleton-line medium shimmer"></div>
+                                <div class="skeleton-bar shimmer"></div>
+                                <div class="skeleton-line short shimmer"></div>
+                                <div class="skeleton-line short shimmer"></div>
+                                <div class="skeleton-line date shimmer"></div>
+                            </div>
+                        </div>
+                    {/each}
+                </div>
             </div>
         {:else if error && allAnimes.length === 0}
             <div class="state-box error-box" role="alert">
@@ -332,18 +372,6 @@
                 </div>
             </div>
         {/if}
-
-        {#if isCapped && !loading && visibleAnimes.length > 0}
-            <div class="footer-action">
-                <button
-                    type="button"
-                    class="ctrl-btn"
-                    onclick={() => (showAll = true)}
-                >
-                    Show all ({matchedAnimes.length})
-                </button>
-            </div>
-        {/if}
     </div>
 </section>
 
@@ -352,10 +380,10 @@
         border: var(--layout-border-size) solid var(--border-color);
         border-radius: var(--layout-border-radius);
         background-color: var(--background-color);
-        padding: 0.9rem 1rem 1rem;
+        padding: 0.85rem 1rem 1rem;
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: 0.65rem;
         overflow: hidden;
     }
 
@@ -363,44 +391,46 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.75rem;
+        gap: 0.65rem;
         flex-wrap: wrap;
+        min-height: 28px;
     }
 
     .section-title-group {
         display: flex;
         align-items: baseline;
-        gap: 0.55rem;
+        gap: 0.5rem;
     }
 
     .section-title {
-        font-size: 1.05rem;
+        font-size: 1rem;
         font-weight: 500;
         text-transform: uppercase;
         letter-spacing: 0.06em;
     }
 
     .section-count {
-        font-size: 0.82rem;
+        font-size: 0.8rem;
         color: var(--text-color-muted);
     }
 
     .stale-note {
-        font-size: 0.74rem;
+        font-size: 0.72rem;
         color: var(--on-hold-color);
     }
 
     .header-actions {
         display: flex;
         align-items: center;
-        gap: 0.4rem;
+        gap: 0.35rem;
+        flex-wrap: wrap;
     }
 
     .controls-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.6rem;
+        gap: 0.55rem;
         flex-wrap: wrap;
         padding-bottom: 0.65rem;
         border-bottom: 1px solid var(--border-color);
@@ -430,10 +460,7 @@
         color: var(--text-color);
         font-size: 0.78rem;
         padding: 0.28rem 0.6rem;
-        transition:
-            border-color 0.2s ease,
-            background-color 0.2s ease,
-            color 0.2s ease;
+        transition: border-color 0.15s ease;
     }
 
     .ctrl-btn,
@@ -448,8 +475,8 @@
     }
 
     .ctrl-btn:hover:not(:disabled),
-    .chip-btn:hover,
-    .ctrl-select:hover,
+    .chip-btn:hover:not(:disabled),
+    .ctrl-select:hover:not(:disabled),
     .ctrl-input:focus,
     .ctrl-select:focus {
         border-color: var(--border-color-hover);
@@ -463,9 +490,12 @@
         background-color: var(--background-color-hover);
     }
 
-    .ctrl-btn:disabled {
+    .ctrl-btn:disabled,
+    .chip-btn:disabled,
+    .ctrl-input:disabled,
+    .ctrl-select:disabled {
         opacity: 0.5;
-        cursor: not-allowed;
+        cursor: default;
     }
 
     .ctrl-input {
@@ -477,10 +507,9 @@
     }
 
     .animes-body {
-        min-height: 220px;
+        min-height: 238px;
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
     }
 
     .marquee-viewport {
@@ -511,8 +540,82 @@
         gap: 0.85rem;
     }
 
+    /* Skeleton cards matching exact Card.svelte dimensions */
+    .anime-skeleton {
+        width: 340px;
+        height: 238px;
+        flex-shrink: 0;
+        border-radius: var(--card-border-radius);
+        border: var(--card-border-size) solid var(--border-color);
+        border-left: 4px solid var(--border-color);
+        background-color: var(--surface-color);
+        display: flex;
+        overflow: hidden;
+    }
+
+    .skeleton-cover {
+        width: 156px;
+        height: 100%;
+        flex-shrink: 0;
+        background-color: var(--background-color-hover);
+    }
+
+    .skeleton-info {
+        flex: 1;
+        padding: 0.6rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+    }
+
+    .skeleton-line {
+        height: 12px;
+        border-radius: 2px;
+        background-color: var(--border-color);
+    }
+
+    .skeleton-line.title {
+        height: 16px;
+        width: 90%;
+    }
+
+    .skeleton-line.medium {
+        width: 70%;
+    }
+
+    .skeleton-line.short {
+        width: 52%;
+    }
+
+    .skeleton-line.date {
+        width: 45%;
+        margin-top: auto;
+        align-self: flex-end;
+    }
+
+    .skeleton-bar {
+        height: 4px;
+        width: 100%;
+        border-radius: 2px;
+        background-color: var(--border-color);
+    }
+
+    .shimmer {
+        animation: skeleton-pulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes skeleton-pulse {
+        0%,
+        100% {
+            opacity: 0.45;
+        }
+        50% {
+            opacity: 0.85;
+        }
+    }
+
     .state-box {
-        min-height: 200px;
+        height: 238px;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -537,11 +640,6 @@
     .state-text {
         font-size: 0.84rem;
         color: var(--text-color-muted);
-    }
-
-    .footer-action {
-        display: flex;
-        justify-content: center;
     }
 
     @keyframes scroll {
@@ -570,6 +668,21 @@
             min-width: 0;
         }
 
+        .animes-body,
+        .state-box {
+            min-height: 208px;
+            height: auto;
+        }
+
+        .anime-skeleton {
+            width: 290px;
+            height: 208px;
+        }
+
+        .skeleton-cover {
+            width: 118px;
+        }
+
         .animes-grid {
             grid-template-columns: 1fr;
         }
@@ -579,6 +692,11 @@
         .animes-container.scrolling {
             animation: none;
             overflow-x: auto;
+        }
+
+        .shimmer {
+            animation: none;
+            opacity: 0.6;
         }
     }
 </style>
