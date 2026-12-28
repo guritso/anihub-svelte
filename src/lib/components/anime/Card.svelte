@@ -1,7 +1,12 @@
 <script>
-    let { anime } = $props();
+    const FALLBACK_IMAGE = "https://placehold.co/192x272?text=No%20image";
+
+    let { anime, variant = "marquee", ariaHidden = false } = $props();
+
     let progressPercentage = $derived(
-        anime.episodes > 0 ? (anime.user.episodes / anime.episodes) * 100 : 0
+        anime.episodes > 0
+            ? Math.min(100, (anime.user.episodes / anime.episodes) * 100)
+            : 0
     );
     let isCompleted = $derived(
         anime.user.status === "completed" || progressPercentage >= 100
@@ -13,7 +18,7 @@
                 return "var(--watching-color)";
             case "completed":
                 return "var(--completed-color)";
-            case "on-hold":
+            case "on hold":
                 return "var(--on-hold-color)";
             case "dropped":
                 return "var(--dropped-color)";
@@ -23,31 +28,46 @@
                 return "var(--watching-color)";
         }
     };
+
+    function handleImageError(event) {
+        const img = event.currentTarget;
+        if (img.src !== FALLBACK_IMAGE) {
+            img.src = FALLBACK_IMAGE;
+        }
+    }
 </script>
 
 <article
     class="anime-card"
+    class:is-grid={variant === "grid"}
+    aria-hidden={ariaHidden ? "true" : undefined}
     style={`--current-status-color: ${statusColor(anime.user.status)}`}
 >
     <div class="anime-card-image">
         <img
-            src={anime.imageUrl}
-            alt={anime.name}
+            src={anime.imageUrl || FALLBACK_IMAGE}
+            alt={ariaHidden ? "" : anime.name}
             crossorigin="anonymous"
-            loading="eager"
+            loading={ariaHidden ? "lazy" : "eager"}
+            onerror={handleImageError}
         />
     </div>
     <div class="anime-card-info">
-        <div>
-            <a href={anime.url} target="_blank" class="anime-card-title"
-                >{anime.name}</a
+        <div class="anime-card-top">
+            <a
+                href={anime.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                tabindex={ariaHidden ? -1 : undefined}
+                class="anime-card-title"
+                title={anime.name}
             >
+                {anime.name}
+            </a>
             <p class="anime-card-info-item">
-                Episodes: <span
-                    >{anime.user.episodes}/{anime.episodes || "?"}</span
-                >
+                Episodes: <span>{anime.user.episodes}/{anime.episodes || "?"}</span>
             </p>
-            <div class="progress-bar">
+            <div class="progress-bar" aria-hidden="true">
                 <div
                     class="progress"
                     style={`width: ${progressPercentage}%; background-color: ${
@@ -57,26 +77,26 @@
                     }`}
                 ></div>
             </div>
-            <p class="anime-card-info-item">
-                Status: <span
-                    class={`status-badge status-${anime.user.status.replace(" ", "-")}`}
-                    >{anime.user.status}</span
-                >
+            <p class="anime-card-info-item status-row">
+                <span>Status:</span>
+                <span class="status-badge">{anime.user.status}</span>
             </p>
             <p class="anime-card-info-item">
-                Scored: <span
-                    >{anime.user.score ? anime.user.score + "/10" : "N/A"}</span
-                >
+                Scored:
+                <span>{anime.user.score ? `${anime.user.score}/10` : "N/A"}</span>
             </p>
             {#if anime.genres && anime.genres.length > 0}
-                <p class="anime-card-info-item anime-card-info-item-genres">
+                <div class="anime-card-info-item-genres">
                     {#each anime.genres.slice(0, 3) as genre}
                         <span class="genre-tag">{genre}</span>
                     {/each}
-                </p>
+                </div>
             {/if}
         </div>
-        <div>
+        <div class="anime-card-footer">
+            {#if anime.airing}
+                <span class="airing-indicator">Airing</span>
+            {/if}
             <p class="anime-card-info-item-updated">{anime.user.updated}</p>
         </div>
     </div>
@@ -84,40 +104,72 @@
 
 <style>
     .anime-card {
-        width: 350px;
+        width: 340px;
         height: 238px;
+        flex-shrink: 0;
         border-radius: var(--card-border-radius);
         border: var(--card-border-size) solid var(--border-color);
         border-left: 4px solid var(--current-status-color);
+        background-color: var(--surface-color);
         display: flex;
         flex-direction: row;
         cursor: default;
+        overflow: hidden;
+        transition:
+            transform 0.15s ease,
+            border-color 0.2s ease,
+            background-color 0.2s ease;
+    }
+
+    .anime-card.is-grid {
+        width: 100%;
+        height: 224px;
     }
 
     .anime-card:hover {
         transform: scale(1.01);
+        border-color: var(--border-color-hover);
+        border-left-color: var(--current-status-color);
+    }
+
+    .anime-card-image {
+        width: 156px;
+        height: 100%;
+        flex-shrink: 0;
+        overflow: hidden;
+        background-color: var(--background-color-active);
     }
 
     .anime-card-image img {
-        border-radius: var(--card-border-radius);
-        width: 170px;
+        width: 100%;
         height: 100%;
         object-fit: cover;
+        display: block;
         user-select: none;
     }
 
     .anime-card-info {
-        width: 170px;
+        flex: 1;
+        min-width: 0;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        padding: 0.5rem;
+        padding: 0.6rem;
+        gap: 0.35rem;
+    }
+
+    .anime-card-top {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        min-width: 0;
     }
 
     .anime-card-title {
-        font-size: 1.05rem;
+        font-size: 0.98rem;
         font-weight: 600;
-        margin-bottom: 0.5rem;
+        line-height: 1.25;
+        margin-bottom: 0.15rem;
         display: -webkit-box;
         -webkit-line-clamp: 2;
         line-clamp: 2;
@@ -126,83 +178,109 @@
         text-decoration: none;
     }
 
-    .anime-card-info-item {
-        font-size: 0.95rem;
-        font-weight: 300;
+    .anime-card-title:hover {
+        text-decoration: underline;
+        color: var(--text-color-hover);
     }
 
-    .anime-card-info-item-updated {
-        font-size: 0.8rem;
+    .anime-card-info-item {
+        font-size: 0.85rem;
         font-weight: 300;
-        text-align: right;
+        color: var(--text-color-muted);
     }
 
     .anime-card-info-item span {
         font-weight: 400;
+        color: var(--text-color);
     }
 
-    .anime-card-title:hover {
-        text-decoration: underline;
-        cursor: pointer;
+    .status-row {
+        display: flex;
+        align-items: center;
+        gap: 0.3rem;
+        flex-wrap: wrap;
     }
 
-    p {
-        margin: 0;
+    .status-badge {
+        color: var(--current-status-color) !important;
+        text-transform: capitalize;
+        font-weight: 500 !important;
     }
 
     .progress-bar {
         width: 100%;
-        height: 5px;
+        height: 4px;
         background-color: var(--border-color);
-        border-radius: 2.5px;
-        margin-top: 5px;
+        border-radius: 2px;
+        margin: 2px 0 4px;
+        overflow: hidden;
     }
 
     .progress {
         height: 100%;
-        background-color: var(--count-fire-color);
-        border-radius: 2.5px;
+        border-radius: 2px;
+        transition: width 0.3s ease;
     }
 
     .anime-card-info-item-genres {
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
+        margin-top: 2px;
     }
 
     .genre-tag {
-        background-color: var(--border-color);
-        padding: 2px 6px;
+        background-color: var(--background-color);
+        border: 1px solid var(--border-color);
+        padding: 1px 5px;
         border-radius: var(--button-border-radius);
-        margin-right: 4px;
-        font-size: 0.8rem;
-        transition: background-color 0.3s ease;
+        font-size: 0.72rem;
+        color: var(--text-color-muted);
+        white-space: nowrap;
+    }
+
+    .anime-card-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.4rem;
+        margin-top: auto;
+    }
+
+    .airing-indicator {
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--watching-color);
+    }
+
+    .anime-card-info-item-updated {
+        font-size: 0.74rem;
+        font-weight: 300;
+        color: var(--text-color-muted);
+        text-align: right;
+        margin-left: auto;
+        white-space: nowrap;
     }
 
     @media (max-width: 600px) {
         .anime-card {
-            flex-direction: column;
-            height: auto;
+            width: 290px;
+            height: 208px;
+        }
+
+        .anime-card.is-grid {
             width: 100%;
+            height: auto;
+            min-height: 170px;
         }
 
         .anime-card-image {
-            width: 100%;
-            height: 190px;
-        }
-
-        .anime-card-image img {
-            width: 100%;
-            border-radius: var(--card-border-radius);
+            width: 118px;
         }
 
         .anime-card-title {
-            -webkit-line-clamp: 1;
-            line-clamp: 1;
-        }
-
-        .anime-card-info {
-            height: 100%;
+            font-size: 0.9rem;
         }
     }
 </style>

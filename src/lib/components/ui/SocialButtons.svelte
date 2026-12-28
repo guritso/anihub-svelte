@@ -3,24 +3,25 @@
     let container;
 
     function handleWheel(event) {
+        if (!container || container.scrollWidth <= container.clientWidth) return;
         event.preventDefault();
         container.scrollLeft += event.deltaY;
     }
 
     function handleMove(event, toastElement) {
         if (!toastElement) return;
-        toastElement.style.left = `${event.clientX + 10}px`;
-        toastElement.style.top = `${event.clientY + 10}px`;
+        toastElement.style.left = `${event.clientX + 12}px`;
+        toastElement.style.top = `${event.clientY + 12}px`;
     }
 
     function handleEnter(toastElement) {
         if (!toastElement) return;
-        toastElement.style.opacity = '1';
+        toastElement.style.opacity = "1";
     }
 
     function handleLeave(toastElement) {
         if (!toastElement) return;
-        toastElement.style.opacity = '0';
+        toastElement.style.opacity = "0";
     }
 </script>
 
@@ -42,16 +43,22 @@
             <a
                 href={button.url}
                 target="_blank"
+                rel="noopener noreferrer"
                 aria-label={button.name}
-                onmousemove={(event) => handleMove(event, event.currentTarget.querySelector('.toast'))}
-                onmouseenter={(event) => handleEnter(event.currentTarget.querySelector('.toast'))}
-                onmouseleave={(event) => handleLeave(event.currentTarget.querySelector('.toast'))}
+                onmousemove={(event) =>
+                    handleMove(event, event.currentTarget.querySelector(".toast"))}
+                onmouseenter={(event) =>
+                    handleEnter(event.currentTarget.querySelector(".toast"))}
+                onmouseleave={(event) =>
+                    handleLeave(event.currentTarget.querySelector(".toast"))}
+                onblur={(event) =>
+                    handleLeave(event.currentTarget.querySelector(".toast"))}
             >
                 {#if button.icon}
-                    <i class={button.icon}></i>
+                    <i class={button.icon} aria-hidden="true"></i>
                     <span class="toast">{button.name}</span>
                 {:else}
-                    <p>{button.name}</p>
+                    <span>{button.name}</span>
                 {/if}
             </a>
         {/each}
@@ -83,19 +90,23 @@
     a {
         color: var(--text-color-highlight);
         text-decoration: none;
-        font-size: 1.1rem;
-        font-weight: 350;
+        font-size: 0.95rem;
+        font-weight: 400;
         border: var(--button-border-size) solid var(--border-color);
         border-radius: var(--button-border-radius);
-        padding: 0.4rem;
-        min-width: 1.7rem;
+        background-color: var(--surface-color);
+        padding: 0.35rem 0.6rem;
+        min-width: 2rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         text-align: center;
         white-space: nowrap;
         flex-shrink: 0;
         user-select: none;
         transition:
-            border-color 0.3s ease,
-            transform 0.1s ease-in-out;
+            border-color 0.2s ease,
+            background-color 0.2s ease;
     }
 
     a:hover {
@@ -113,22 +124,20 @@
         background-color: var(--background-color);
         border: var(--button-border-size) solid var(--border-color);
         border-radius: var(--button-border-radius);
-        padding: 0.4rem 0.8rem;
-        font-size: 0.9rem;
+        padding: 0.35rem 0.65rem;
+        font-size: 0.82rem;
         white-space: nowrap;
         pointer-events: none;
         opacity: 0;
-        transition: opacity 0.2s ease;
+        transition: opacity 0.15s ease;
         z-index: 1000;
     }
 
     @media (max-width: 600px) {
         .social-button-container {
-            gap: 0.5rem;
             justify-content: center;
             align-items: center;
             flex-wrap: wrap;
-            flex-direction: row;
             width: 100%;
         }
     }

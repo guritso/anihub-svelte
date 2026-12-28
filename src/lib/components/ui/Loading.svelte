@@ -1,25 +1,26 @@
 <script>
-  let { size = "2rem" } = $props();
+    let { size = "2rem", label = "Loading" } = $props();
 </script>
 
 <div
-  class="spinner"
-  aria-label="Loading"
-  style={`width: ${size}; height: ${size};`}
+    class="spinner"
+    role="status"
+    aria-label={label}
+    style={`width: ${size}; height: ${size};`}
 ></div>
 
 <style>
-  .spinner {
-    border: 4px solid rgba(0, 0, 0, 0.1);
-    border-left-color: var(--primary-color);
-    border-radius: 50%;
-    animation: spin 1s linear infinite;
-    margin: auto;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
+    .spinner {
+        border: 3px solid var(--border-color);
+        border-left-color: var(--primary-color);
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+        margin: auto;
     }
-  }
+
+    @keyframes spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
 </style>

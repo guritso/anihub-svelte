@@ -1,59 +1,113 @@
 import { json } from "@sveltejs/kit";
 import { URL, URLSearchParams } from "node:url";
 import { user } from "../../../config.yaml";
+import { getFresh, getStale, setCached } from "#lib/server/cache.js";
 
-export async function GET() {
+const CACHE_KEY = `animes:${user.myAnimeList}`;
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+export async function GET({ url }) {
+    const forceRefresh = url.searchParams.get("refresh") === "1";
+
+    if (!user?.myAnimeList) {
+        return json(
+            { error: "MyAnimeList username is not configured" },
+            { status: 400 }
+        );
+    }
+
+    if (!forceRefresh) {
+        const cached = getFresh(CACHE_KEY);
+        if (cached) {
+            return json(cached, {
+                headers: {
+                    "X-Cache": "HIT",
+                    "Cache-Control": "public, max-age=60",
+                },
+            });
+        }
+    }
+
     const params = new URLSearchParams({
-        offset: 0,
-        order: 5,
-        status: 7,
+        offset: "0",
+        order: "5",
+        status: "7",
     });
 
     const malUrl = new URL(
-        `https://myanimelist.net/animelist/${user.myAnimeList}/load.json?${params}`
+        `https://myanimelist.net/animelist/${encodeURIComponent(user.myAnimeList)}/load.json?${params}`
     );
 
     try {
         const response = await fetch(malUrl, {
             headers: {
                 "User-Agent": "anihub-svelte-app",
+                Accept: "application/json",
             },
+            signal: AbortSignal.timeout(10000),
         });
 
         if (!response.ok) {
-            throw new Error(response.statusText);
+            throw new Error(
+                `MyAnimeList responded with ${response.status} ${response.statusText}`.trim()
+            );
         }
 
         const data = await response.json();
-        const reducedJson = reduceJson(data);
+        if (!Array.isArray(data)) {
+            throw new Error("Unexpected response format from MyAnimeList");
+        }
 
-        return json(reducedJson);
+        const reducedJson = reduceJson(data);
+        setCached(CACHE_KEY, reducedJson, CACHE_TTL_MS);
+
+        return json(reducedJson, {
+            headers: {
+                "X-Cache": "MISS",
+                "Cache-Control": forceRefresh ? "no-store" : "public, max-age=60",
+            },
+        });
     } catch (error) {
+        const stale = getStale(CACHE_KEY);
+        if (stale) {
+            return json(stale, {
+                headers: {
+                    "X-Cache": "STALE",
+                    "Cache-Control": "no-store",
+                },
+            });
+        }
+
         return json(
-            { error: "Failed to fetch anime list", reason: error.message },
-            { status: 500 }
+            {
+                error: "Failed to fetch anime list",
+                reason: error instanceof Error ? error.message : "Unknown error",
+            },
+            { status: 502 }
         );
     }
 }
 
-function reduceJson(json) {
-    return json.map((anime) => {
-        return {
-            name: anime.anime_title,
-            episodes: anime.anime_num_episodes,
-            airing: anime.anime_airing_status === 1,
-            mediaType: anime.anime_media_type_string,
-            imageUrl: getImageUrl(anime.anime_image_path),
-            url: `https://myanimelist.net/anime/${anime.anime_id}`,
-            genres: anime.genres?.map((genre) => genre.name),
-            user: {
-                status: getStatus(anime.status),
-                score: anime.score,
-                episodes: anime.num_watched_episodes,
-                updated: getDate(anime.updated_at),
-            },
-        };
-    });
+function reduceJson(items) {
+    return items.map((anime) => ({
+        id: anime.anime_id,
+        name: anime.anime_title,
+        episodes: anime.anime_num_episodes || 0,
+        airing: anime.anime_airing_status === 1,
+        mediaType: anime.anime_media_type_string || "Unknown",
+        imageUrl: getImageUrl(anime.anime_image_path),
+        url: `https://myanimelist.net/anime/${anime.anime_id}`,
+        genres: Array.isArray(anime.genres)
+            ? anime.genres.map((genre) => genre.name).filter(Boolean)
+            : [],
+        user: {
+            status: getStatus(anime.status),
+            score: anime.score || 0,
+            episodes: anime.num_watched_episodes || 0,
+            updated: getDate(anime.updated_at),
+            updatedTimestamp: anime.updated_at || 0,
+        },
+    }));
 }
 
 function getStatus(status) {
@@ -79,12 +133,12 @@ function getImageUrl(url) {
         : "https://placehold.co/192x272?text=No%20image";
 }
 
-function getDate(date) {
-    const dateObj = new Date(date * 1000);
+function getDate(timestamp) {
+    if (!timestamp) return "Unknown";
+    const dateObj = new Date(timestamp * 1000);
     return dateObj.toLocaleDateString("en-US", {
         year: "numeric",
-        month: "long",
+        month: "short",
         day: "numeric",
     });
 }
-
